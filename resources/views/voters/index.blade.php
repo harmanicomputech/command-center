@@ -5,6 +5,7 @@
             @if (auth()->user()->isAdmin())
                 <x-button :href="route('voters.export')" variant="secondary" icon="download" data-no-progress>Export CSV</x-button>
             @endif
+            <x-button :href="route('voters.pu-canvass')" variant="secondary" icon="clipboard-list">PU canvass</x-button>
             @if ($canVerify)
                 <x-button :href="route('voters', ['filter' => 'spot-check'])" icon="phone">Spot-check 10</x-button>
             @endif
@@ -13,7 +14,7 @@
 
     @php
         $tabs = collect(\App\Http\Controllers\Console\VoterController::FILTERS)->except('spot-check')
-            ->map(fn ($label, $key) => [$label, route('voters', array_filter(['filter' => $key === 'all' ? null : $key, 'q' => $q ?: null, 'ward' => $wardId])), $filter === $key, number_format($counts[$key])])
+            ->map(fn ($label, $key) => [$label, route('voters', array_filter(['filter' => $key === 'all' ? null : $key, 'q' => $q ?: null, 'ward' => $wardId, 'pu' => $unit?->id])), $filter === $key, number_format($counts[$key])])
             ->values()->all();
         if ($filter === 'spot-check') {
             $tabs[] = ['Spot-check', route('voters', ['filter' => 'spot-check']), true];
@@ -23,6 +24,7 @@
 
     <form method="get" action="{{ route('voters') }}" class="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_240px_auto]">
         @if ($filter !== 'all')<input type="hidden" name="filter" value="{{ $filter }}">@endif
+        @if ($unit)<input type="hidden" name="pu" value="{{ $unit->id }}">@endif
         <x-input name="q" :value="$q" icon="search" placeholder="Name, or a full phone number" aria-label="Search registrations" />
         <select name="ward" class="input" aria-label="Ward" onchange="this.form.submit()">
             <option value="">All wards in your area</option>
@@ -33,6 +35,17 @@
         <x-button variant="secondary" icon="funnel">Filter</x-button>
     </form>
 
+    @if ($unit)
+        <x-alert tone="info" title="{{ $unit->name }}" class="mb-4">
+            Polling unit {{ $unit->inec_code ?? $unit->code }} · {{ $unit->ward?->fullName() }}.
+            <a href="{{ route('voters', array_filter(['filter' => $filter === 'all' ? null : $filter, 'ward' => $wardId])) }}" class="font-semibold text-brand-fg hover:underline">Show every polling unit</a>
+        </x-alert>
+    @elseif ($filter === 'pu-canvass')
+        <x-alert tone="info" title="Voters from the PU canvass lists" class="mb-4">
+            People from the campaign’s polling unit lists, filed under their LGA, ward and polling unit. They earn no agent points and don’t count in support shares (the lists don’t record support).
+            <a href="{{ route('voters.pu-canvass') }}" class="font-semibold text-brand-fg hover:underline">Browse by LGA, ward and PU</a>
+        </x-alert>
+    @endif
     @if ($filter === 'face')
         <x-alert tone="info" title="Registrations without a passed face check" class="mb-4">A plain photo, or none at all. They earn the agent nothing until verified: call the voter, and look at the photo. The same face on several names is a warning sign.</x-alert>
     @endif
@@ -59,10 +72,13 @@
                             @else
                                 <span class="text-subtle">No phone</span>
                             @endif
-                            · {{ config('canvass.genders.'.$voter->gender) }}, {{ config('canvass.age_bands.'.$voter->age_band) }} · {{ config('canvass.occupations.'.$voter->occupation) }}
+                            @if ($voter->gender)
+                                · {{ config('canvass.genders.'.$voter->gender) }}, {{ config('canvass.age_bands.'.$voter->age_band) }} · {{ config('canvass.occupations.'.$voter->occupation) }}
+                            @endif
                         </p>
                         <div class="mt-2 flex flex-wrap gap-1.5">
-                            <x-badge :tone="$voter->supportTone()" dot>{{ $voter->supportLabel() }}</x-badge>
+                            @if ($voter->source === 'pu_canvass')<x-badge tone="brand" icon="clipboard-list">PU canvass</x-badge>@endif
+                            @if ($voter->support_level)<x-badge :tone="$voter->supportTone()" dot>{{ $voter->supportLabel() }}</x-badge>@endif
                             @if ($voter->top_issue)<x-badge>{{ config('canvass.issues.'.$voter->top_issue) }}</x-badge>@endif
                             @include('field._status', ['voter' => $voter])
                             @include('voters._face', ['voter' => $voter])
@@ -71,7 +87,15 @@
                 </div>
                 <div class="min-w-0 text-sm text-muted lg:text-[13px]">
                     <p class="truncate"><x-icon name="map-pin" size="14" class="mr-1 inline -translate-y-px" />{{ $voter->ward?->fullName() }}{{ $voter->community ? ' · '.$voter->community : '' }}</p>
-                    <p class="truncate"><x-icon name="user" size="14" class="mr-1 inline -translate-y-px" />{{ $voter->agent?->name ?? 'Unknown agent' }} · {{ \App\Support\Time::local($voter->captured_at, 'j M, g:i A') }}</p>
+                    @if ($voter->pollingUnit)
+                        <p class="truncate"><x-icon name="landmark" size="14" class="mr-1 inline -translate-y-px" /><a href="{{ route('voters', ['pu' => $voter->polling_unit_id]) }}" class="hover:underline">PU {{ $voter->pollingUnit->inec_code ?? $voter->pollingUnit->code }} · {{ $voter->pollingUnit->name }}</a></p>
+                    @endif
+                    @if ($voter->source === 'pu_canvass')
+                        <p class="truncate"><x-icon name="clipboard-list" size="14" class="mr-1 inline -translate-y-px" />From a PU canvass list · {{ \App\Support\Time::local($voter->captured_at, 'j M Y') }}</p>
+                    @else
+                        <p class="truncate"><x-icon name="user" size="14" class="mr-1 inline -translate-y-px" />{{ $voter->agent?->name ?? 'Unknown agent' }} · {{ \App\Support\Time::local($voter->captured_at, 'j M, g:i A') }}</p>
+                    @endif
+                    @if ($voter->notes && $voter->source === 'pu_canvass')<p class="truncate text-subtle">{{ $voter->notes }}</p>@endif
                     @if ($voter->verification_note)<p class="truncate text-subtle">Note: {{ $voter->verification_note }}</p>@endif
                 </div>
                 @if ($canVerify)

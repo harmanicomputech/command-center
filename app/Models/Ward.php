@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Ward extends Model
 {
-    protected $fillable = ['lga_id', 'name', 'slug', 'code', 'register_name', 'registered_voters', 'polling_units_count'];
+    protected $fillable = ['lga_id', 'name', 'slug', 'code', 'register_name', 'inec_code', 'registered_voters', 'polling_units_count'];
 
     public function lga(): BelongsTo
     {

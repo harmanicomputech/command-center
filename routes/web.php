@@ -20,6 +20,7 @@ use App\Http\Controllers\Console\PagePostController;
 use App\Http\Controllers\Console\PeopleController;
 use App\Http\Controllers\Console\PolicyController;
 use App\Http\Controllers\Console\PresetController;
+use App\Http\Controllers\Console\PuCanvassController;
 use App\Http\Controllers\Console\ResultsController;
 use App\Http\Controllers\Console\SearchController;
 use App\Http\Controllers\Console\SegmentController;
@@ -223,6 +224,7 @@ Route::middleware('auth')->group(function () {
         Route::post('/volunteers/{volunteer}/status', [VolunteerController::class, 'status'])->name('volunteers.status');
         Route::post('/volunteers/{volunteer}/invite', [VolunteerController::class, 'invite'])->name('volunteers.invite');
         Route::get('/voters', [VoterController::class, 'index'])->name('voters');
+        Route::get('/voters/pu-canvass', [PuCanvassController::class, 'index'])->name('voters.pu-canvass');
         Route::post('/voters/{voter}/verify', [VoterController::class, 'verify'])->name('voters.verify');
         Route::post('/voters/{voter}/invalid', [VoterController::class, 'invalidate'])->name('voters.invalidate');
         Route::post('/voters/{voter}/resolve', [VoterController::class, 'resolve'])->name('voters.resolve');
@@ -255,6 +257,7 @@ Route::middleware('auth')->group(function () {
             Route::get('/system', [SystemController::class, 'show'])->name('system');
             Route::get('/system/update', [SystemController::class, 'update'])->name('system.update');
             Route::post('/team/import', [TeamController::class, 'import'])->middleware('throttle:10,1')->name('team.import');
+            Route::post('/voters/pu-canvass', [PuCanvassController::class, 'import'])->middleware('throttle:10,1')->name('voters.pu-canvass.import');
             Route::post('/system/migrate', [SystemController::class, 'migrate'])->name('system.migrate');
             Route::post('/system/push-keys', [SystemController::class, 'pushKeys'])->name('system.push-keys');
             Route::post('/system/secrets', [SystemController::class, 'secrets'])->name('system.secrets');

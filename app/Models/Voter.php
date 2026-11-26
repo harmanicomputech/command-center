@@ -101,12 +101,12 @@ class Voter extends Model
 
     public function supportLabel(): string
     {
-        return config("canvass.support_levels.{$this->support_level}.label", $this->support_level);
+        return $this->support_level === null ? 'Support not recorded' : config("canvass.support_levels.{$this->support_level}.label", $this->support_level);
     }
 
     public function supportTone(): string
     {
-        return config("canvass.support_levels.{$this->support_level}.tone", 'info');
+        return $this->support_level === null ? '' : config("canvass.support_levels.{$this->support_level}.tone", 'info');
     }
 
     /** The number as staff see it (coordinators and above). */

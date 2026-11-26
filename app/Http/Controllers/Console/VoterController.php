@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Console;
 
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
+use App\Models\PollingUnit;
 use App\Models\User;
 use App\Models\Voter;
 use App\Models\Ward;
@@ -28,6 +29,7 @@ class VoterController extends Controller
         'unverified' => 'Unverified',
         'duplicates' => 'Possible duplicates',
         'face' => 'No face check',
+        'pu-canvass' => 'PU canvass',
         'verified' => 'Verified',
         'invalid' => 'Invalid',
         'spot-check' => 'Spot-check',
@@ -39,20 +41,23 @@ class VoterController extends Controller
         $filter = array_key_exists((string) $request->query('filter'), self::FILTERS) ? (string) $request->query('filter') : 'all';
         $q = trim((string) $request->query('q'));
         $wardId = $request->integer('ward') ?: null;
+        $unitId = $request->integer('pu') ?: null;
 
         $base = Voter::query()->inAreaOf($user)->whereNull('erased_at');
-        $query = (clone $base)->with('ward.lga', 'agent', 'original.agent', 'facePhoto')
+        $query = (clone $base)->with('ward.lga', 'agent', 'original.agent', 'facePhoto', 'pollingUnit')
             ->when($wardId, fn (Builder $query) => $query->where('voters.ward_id', $wardId))
+            ->when($unitId, fn (Builder $query) => $query->where('voters.polling_unit_id', $unitId))
             ->when($q !== '', fn (Builder $query) => $this->search($query, $q));
 
         match ($filter) {
-            'unverified' => $query->where('status', Voter::UNVERIFIED)->where('possible_duplicate', false),
+            'unverified' => $query->where('status', Voter::UNVERIFIED)->where('possible_duplicate', false)->where('voters.source', 'field'),
             'duplicates' => $query->where('possible_duplicate', true),
             'face' => $query->whereIn('face_status', ['photo_only', 'missing']),
+            'pu-canvass' => $query->where('voters.source', 'pu_canvass'),
             'verified' => $query->where('status', Voter::VERIFIED),
             'invalid' => $query->where('status', Voter::INVALID),
             // A fresh random sample of unverified records to call today.
-            'spot-check' => $query->where('status', Voter::UNVERIFIED)->where('possible_duplicate', false)->inRandomOrder(crc32(now()->format('Y-m-d').$user->id)),
+            'spot-check' => $query->where('status', Voter::UNVERIFIED)->where('possible_duplicate', false)->where('voters.source', 'field')->inRandomOrder(crc32(now()->format('Y-m-d').$user->id)),
             default => null,
         };
 
@@ -65,12 +70,14 @@ class VoterController extends Controller
             'filter' => $filter,
             'q' => $q,
             'wardId' => $wardId,
+            'unit' => $unitId ? PollingUnit::query()->with('ward.lga')->find($unitId) : null,
             'wards' => Ward::query()->visibleTo($user)->with('lga')->orderBy('name')->get(),
             'counts' => [
                 'all' => (clone $base)->count(),
-                'unverified' => (clone $base)->where('status', Voter::UNVERIFIED)->where('possible_duplicate', false)->count(),
+                'unverified' => (clone $base)->where('status', Voter::UNVERIFIED)->where('possible_duplicate', false)->where('voters.source', 'field')->count(),
                 'duplicates' => (clone $base)->where('possible_duplicate', true)->count(),
                 'face' => (clone $base)->whereIn('face_status', ['photo_only', 'missing'])->count(),
+                'pu-canvass' => (clone $base)->where('voters.source', 'pu_canvass')->count(),
                 'verified' => (clone $base)->where('status', Voter::VERIFIED)->count(),
                 'invalid' => (clone $base)->where('status', Voter::INVALID)->count(),
             ],
@@ -139,13 +146,13 @@ class VoterController extends Controller
 
         return response()->streamDownload(function () use ($query) {
             $out = fopen('php://output', 'w');
-            fputcsv($out, ['id', 'name', 'phone', 'gender', 'age_band', 'occupation', 'lga', 'ward', 'community', 'support_level', 'top_issue', 'status', 'possible_duplicate', 'captured_at', 'agent', 'consent_version', 'face_check'], escape: '\\');
+            fputcsv($out, ['id', 'name', 'phone', 'gender', 'age_band', 'occupation', 'lga', 'ward', 'community', 'support_level', 'top_issue', 'status', 'possible_duplicate', 'captured_at', 'agent', 'consent_version', 'face_check', 'source', 'polling_unit'], escape: '\\');
             $query->chunk(500, function ($voters) use ($out) {
                 foreach ($voters as $voter) {
                     fputcsv($out, [
                         $voter->id, $voter->name, $voter->phone, $voter->gender, $voter->age_band, $voter->occupation,
                         $voter->ward?->lga?->name, $voter->ward?->name, $voter->community, $voter->support_level, $voter->top_issue,
-                        $voter->status, $voter->possible_duplicate ? 'yes' : 'no', $voter->captured_at?->toIso8601String(), $voter->agent?->name, $voter->consent_version, $voter->face_status,
+                        $voter->status, $voter->possible_duplicate ? 'yes' : 'no', $voter->captured_at?->toIso8601String(), $voter->agent?->name, $voter->consent_version, $voter->face_status, $voter->source, $voter->pollingUnit?->inec_code ?? $voter->pollingUnit?->code,
                     ], escape: '\\');
                 }
             });

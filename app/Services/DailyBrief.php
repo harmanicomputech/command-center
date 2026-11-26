@@ -38,10 +38,12 @@ class DailyBrief
         $today = Time::now()->startOfDay()->utc();
         $weekStart = Points::weekStart();
         $voters = Voter::query()->counted()->inAreaOf($viewer);
-        $thisWeek = (clone $voters)->where('captured_at', '>=', $weekStart)->count();
-        $lastWeek = (clone $voters)->whereBetween('captured_at', [$weekStart->copy()->subWeek(), $weekStart])->count();
+        // Field activity: lists imported in one go (PU canvass) count in the total only.
+        $field = (clone $voters)->where('voters.source', 'field');
+        $thisWeek = (clone $field)->where('captured_at', '>=', $weekStart)->count();
+        $lastWeek = (clone $field)->whereBetween('captured_at', [$weekStart->copy()->subWeek(), $weekStart])->count();
         $day = Time::sqlLocalDate('voters.captured_at');
-        $daily = (clone $voters)->where('captured_at', '>=', now()->subDays(14))->selectRaw("{$day} as d, count(*) as n")->groupByRaw($day)->pluck('n', 'd');
+        $daily = (clone $field)->where('captured_at', '>=', now()->subDays(14))->selectRaw("{$day} as d, count(*) as n")->groupByRaw($day)->pluck('n', 'd');
         $health = $this->structure->wardHealth($viewer);
 
         return [
@@ -53,7 +55,7 @@ class DailyBrief
             'suggestion' => $this->suggestion(),
             'rising' => $this->risingIssues($viewer),
             'field' => [
-                'today' => (clone $voters)->where('captured_at', '>=', $today)->count(),
+                'today' => (clone $field)->where('captured_at', '>=', $today)->count(),
                 'week' => $thisWeek,
                 'weekDelta' => $lastWeek > 0 ? round(100 * ($thisWeek - $lastWeek) / $lastWeek, 1) : null,
                 'total' => (clone $voters)->count(),

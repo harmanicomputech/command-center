@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class PollingUnit extends Model
 {
-    protected $fillable = ['code', 'name', 'ward_id', 'registered_voters'];
+    protected $fillable = ['code', 'name', 'ward_id', 'registered_voters', 'inec_code'];
 
     /**
      * INEC codes like EB/212/02633/007 are stored as digits: 21202633007.
